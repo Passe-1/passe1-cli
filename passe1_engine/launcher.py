@@ -61,7 +61,7 @@ def _catalogo(base, chave, padrao):
             resposta.raise_for_status()
             dados = resposta.json().get("data", [])
         for item in dados:
-            if not isinstance(item, dict) or item.get("tipo") == "decisao":
+            if not isinstance(item, dict) or item.get("tipo") == "decisao" or item.get("type") in ("image", "video"):
                 continue
             nome = item.get("id")
             if not isinstance(nome, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", nome):

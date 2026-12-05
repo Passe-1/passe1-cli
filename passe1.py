@@ -28,9 +28,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
+import midia
 from terminal import seguro as _terminal_seguro
 
-VERSAO = "0.5.1"
+VERSAO = "0.6.0"
 SISTEMA_PADRAO = "Você é o assistente do Passe1. Responda SEMPRE em português do Brasil, de forma clara e direta. Nunca misture idiomas na mesma resposta. Só use outro idioma se a pessoa pedir explicitamente."
 BASE_URL_PADRAO = "https://passe.dehor.com.br/v1"
 PREFIXO_CHAVE = "sk-passe1-"
@@ -467,10 +468,11 @@ def cmd_models(args: argparse.Namespace) -> int:
         dados = []
     if not isinstance(dados, list):
         dados = []
+    dados = [m for m in dados if not (isinstance(m, dict) and m.get("type") in ("image", "video"))]
     if args.json:
         print(json.dumps(dados, ensure_ascii=False))
         return 0
-    print(f"Modelos disponiveis: {len(dados)}")
+    print(f"Modelos disponiveis: {len(dados)} (imagem e vídeo: passe1 midia)")
     for modelo in dados:
         if not isinstance(modelo, dict) or "id" not in modelo:
             continue
@@ -1256,6 +1258,130 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cliente_midia(args: argparse.Namespace):
+    """(chave, cliente do /v1, cliente da origem) ou None sem login."""
+    base = _base_url(args.base_url)
+    chave = _ler_chave(base)
+    if chave is None:
+        return None
+    return chave, _cliente(base, TIMEOUT_CHAT), _cliente(_origem(base), TIMEOUT_MODELOS)
+
+
+def _catalogo_midia(args: argparse.Namespace):
+    ctx = _cliente_midia(args)
+    if ctx is None:
+        _sem_login()
+        return None
+    chave, cli, cli_origem = ctx
+    with cli_origem:
+        catalogo = midia.buscar_catalogo(cli_origem)
+    return chave, cli, catalogo
+
+
+def cmd_midia(args: argparse.Namespace) -> int:
+    try:
+        achado = _catalogo_midia(args)
+        if achado is None:
+            return 1
+        _, cli, catalogo = achado
+        cli.close()
+    except midia.ErroMidia as exc:
+        print(_terminal_seguro(str(exc)))
+        return 1
+    if not catalogo:
+        print("Nenhum modelo de imagem ou vídeo está ligado agora.")
+        return 0
+    print("Modelos de mídia (preço em reais, câmbio do dia):")
+    for linha in midia.listar(catalogo):
+        print(_terminal_seguro(linha))
+    print("Gerar: passe1 imagem \"descrição\"  |  passe1 video \"descrição\"")
+    return 0
+
+
+def _confirmar(custo, descricao: str, sim: bool) -> bool:
+    print(f"{descricao}: custo estimado {midia._brl(custo)}. Só saldo pago é usado.")
+    if sim:
+        return True
+    if not sys.stdin.isatty():
+        print("Sem terminal para confirmar. Rode de novo com --sim para autorizar o gasto.")
+        return False
+    try:
+        return input("Gerar? [s/N] ").strip().lower() in ("s", "sim", "y", "yes")
+    except EOFError:
+        return False
+
+
+def _saida_midia(args: argparse.Namespace) -> Path:
+    return Path(args.saida or os.environ.get("PASSE1_MIDIA_DIR") or midia.PASTA_PADRAO).expanduser()
+
+
+def cmd_imagem(args: argparse.Namespace) -> int:
+    try:
+        achado = _catalogo_midia(args)
+        if achado is None:
+            return 1
+        chave, cli, catalogo = achado
+        with cli:
+            item = midia.escolher_modelo(catalogo, "image", args.modelo)
+            operacao = "edit" if args.ref else "generate"
+            unitario, resolucao = midia.preco_unitario(item, operacao, args.resolucao)
+            custo = unitario * args.n
+            if not _confirmar(custo, f"{args.n}x {item['modelo']} ({resolucao or 'padrão'}, {_brl_un(unitario)} cada)", args.sim):
+                print("Cancelado. Nada foi cobrado.")
+                return 1
+            imagens = midia.gerar_imagens(cli, chave, item["modelo"], args.prompt, args.n, resolucao or None, args.ref, _msg_401)
+    except midia.ErroMidia as exc:
+        print(_terminal_seguro(str(exc)))
+        return 1
+    arquivos = []
+    for i, dados in enumerate(imagens, 1):
+        try:
+            caminho = midia.salvar(dados, _saida_midia(args), args.prompt, i, "png")
+        except (OSError, midia.ErroMidia) as exc:
+            print(f"A imagem foi gerada e cobrada, mas não consegui salvar: {exc}")
+            return 1
+        arquivos.append(caminho)
+        if not args.json:
+            print(f"Salvo: {caminho}")
+            midia.previa(caminho, dados)
+    if args.json:
+        print(json.dumps({"arquivos": [str(a) for a in arquivos], "modelo": item["modelo"], "custo_estimado_brl": str(custo)}, ensure_ascii=False))
+    return 0
+
+
+def cmd_video(args: argparse.Namespace) -> int:
+    try:
+        achado = _catalogo_midia(args)
+        if achado is None:
+            return 1
+        chave, cli, catalogo = achado
+        with cli:
+            item = midia.escolher_modelo(catalogo, "video", args.modelo)
+            unitario, resolucao = midia.preco_unitario(item, "generate", args.resolucao)
+            custo = unitario * args.segundos
+            if not _confirmar(custo, f"{item['modelo']} ({resolucao or 'padrão'}, {args.segundos}s a {_brl_un(unitario)} por segundo)", args.sim):
+                print("Cancelado. Nada foi cobrado.")
+                return 1
+            dados = midia.gerar_video(cli, chave, item["modelo"], args.prompt, args.segundos, resolucao or None, args.ref, _msg_401)
+    except midia.ErroMidia as exc:
+        print(_terminal_seguro(str(exc)))
+        return 1
+    try:
+        caminho = midia.salvar(dados, _saida_midia(args), args.prompt, 1, "mp4")
+    except (OSError, midia.ErroMidia) as exc:
+        print(f"O vídeo foi gerado e cobrado, mas não consegui salvar: {exc}")
+        return 1
+    if args.json:
+        print(json.dumps({"arquivos": [str(caminho)], "modelo": item["modelo"], "custo_estimado_brl": str(custo)}, ensure_ascii=False))
+    else:
+        print(f"Salvo: {caminho}")
+    return 0
+
+
+def _brl_un(valor) -> str:
+    return midia._brl(valor)
+
+
 def montar_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="passe1", description="CLI do Passe1: seu passe de IA no terminal."
@@ -1322,6 +1448,25 @@ def montar_parser() -> argparse.ArgumentParser:
     p_models = sub.add_parser("models", help="Listar os modelos disponiveis.")
     p_models.add_argument("--json", action="store_true", help="Saida em JSON (para scripts).")
     p_models.set_defaults(func=cmd_models)
+
+    p_midia = sub.add_parser("midia", help="Listar modelos de imagem e vídeo com preço.")
+    p_midia.set_defaults(func=cmd_midia)
+
+    for nome, ajuda in (("imagem", "Gerar ou editar uma imagem."), ("video", "Gerar um vídeo.")):
+        p_m = sub.add_parser(nome, help=ajuda)
+        p_m.add_argument("prompt", help="Descrição do que gerar.")
+        p_m.add_argument("--modelo", help="Modelo de mídia (veja: passe1 midia).")
+        p_m.add_argument("--ref", help="Arquivo de imagem de referência." if nome == "imagem" else "Imagem inicial do vídeo.")
+        p_m.add_argument("--resolucao", help="Resolução, como 1K ou 2K.")
+        p_m.add_argument("--saida", help=f"Pasta de destino (padrão: ./{midia.PASTA_PADRAO}).")
+        p_m.add_argument("--sim", action="store_true", help="Autoriza o gasto sem perguntar.")
+        p_m.add_argument("--json", action="store_true", help="Saída em JSON.")
+        if nome == "imagem":
+            p_m.add_argument("-n", type=int, default=1, choices=range(1, 5), help="Quantidade de imagens (1 a 4).")
+            p_m.set_defaults(func=cmd_imagem)
+        else:
+            p_m.add_argument("--segundos", type=int, default=6, help="Duração em segundos.")
+            p_m.set_defaults(func=cmd_video)
 
     p_skills = sub.add_parser("skills", help="Listar skills locais (SKILL.md).")
     p_skills.set_defaults(func=cmd_skills)

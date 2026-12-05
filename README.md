@@ -61,6 +61,14 @@ passe1 agent --model MODELO_COM_TOOLS "explique a estrutura do projeto"
 passe1 chat --image captura.png "descreva a tela"
 passe1 agent --image captura.png "corrija a interface"
 
+# imagem e vídeo (modelos e preços em reais vêm do gateway)
+passe1 midia
+passe1 imagem "um gato astronauta" --modelo MODELO
+passe1 imagem "mude a cor do carro" --ref foto.png --sim
+passe1 video "ondas no mar" --segundos 6
+# mostra o preço antes e pergunta; --sim autoriza o gasto sem perguntar.
+# Os arquivos vão para ./passe1-midia (ou --saida PASTA). Mídia só usa saldo pago.
+
 # skills locais (SKILL.md do Codex ou de ~/.config/passe1/skills)
 passe1 skills
 passe1 chat --skill revisor "revise este texto"
