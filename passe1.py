@@ -31,7 +31,7 @@ import httpx
 import midia
 from terminal import seguro as _terminal_seguro
 
-VERSAO = "0.8.0"
+VERSAO = "0.9.0"
 SISTEMA_PADRAO = "Você é o assistente do Passe1. Responda SEMPRE em português do Brasil, de forma clara e direta. Nunca misture idiomas na mesma resposta. Só use outro idioma se a pessoa pedir explicitamente."
 BASE_URL_PADRAO = "https://passe.dehor.com.br/v1"
 PREFIXO_CHAVE = "sk-passe1-"
@@ -426,6 +426,17 @@ def cmd_usage(args: argparse.Namespace) -> int:
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         print(f"Não consegui consultar o uso ({type(exc).__name__}).")
         return 1
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    import diagnostico
+
+    checagens = diagnostico.diagnosticar(_base_url(args.base_url))
+    if args.json:
+        print(json.dumps(diagnostico.como_json(checagens), ensure_ascii=False))
+    else:
+        print("\n".join(diagnostico.formatar(checagens)))
+    return 1 if any(c.status == diagnostico.ERRO for c in checagens) else 0
+
 
 def _codigo_erro(resp: httpx.Response) -> tuple[str, str]:
     """Extrai (code, message) do envelope de erro do gateway, com fallback."""
@@ -1571,6 +1582,10 @@ def montar_parser() -> argparse.ArgumentParser:
         else:
             p_m.add_argument("--segundos", type=int, default=6, help="Duração em segundos.")
             p_m.set_defaults(func=cmd_video)
+
+    p_doctor = sub.add_parser("doctor", help="Diagnosticar instalação, conexão, conta e ambiente.")
+    p_doctor.add_argument("--json", action="store_true", help="Saída em JSON (para scripts).")
+    p_doctor.set_defaults(func=cmd_doctor)
 
     p_skills = sub.add_parser("skills", help="Listar skills locais (SKILL.md).")
     p_skills.set_defaults(func=cmd_skills)
