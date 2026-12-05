@@ -85,15 +85,28 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: wheels
           merge-multiple: true
-      - name: Publicar release após todos os builds
+      - uses: sigstore/cosign-installer@v4
+      - name: Assinar (Sigstore, sem chave) e publicar release após todos os builds
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
           GH_REPO: ${{ github.repository }}
-        run: python -c "import glob,os,subprocess; wheels=glob.glob('wheels/*.whl'); assert len(wheels)==6, 'Wheels ausentes'; subprocess.check_call(['gh','release','create',os.environ['RELEASE_TAG'],*wheels,'scripts/install.py','scripts/install.sh','scripts/install.ps1','--title','Passe1 CLI '+os.environ['RELEASE_TAG'],'--generate-notes'])"
+        run: |
+          set -euo pipefail
+          test "$(ls wheels/*.whl | wc -l)" -eq 6 || { echo 'Wheels ausentes'; exit 1; }
+          mkdir publicar
+          cp wheels/*.whl scripts/install.py scripts/install.sh scripts/install.ps1 publicar/
+          cd publicar
+          sha256sum -- * > SHA256SUMS
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+          gh release create "$RELEASE_TAG" --title "Passe1 CLI $RELEASE_TAG" --generate-notes *
