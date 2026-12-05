@@ -85,7 +85,7 @@ def main():
     servidor = ThreadingHTTPServer(('127.0.0.1', 0), modulo.Gateway)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
-        with tempfile.TemporaryDirectory(prefix='passe1-composer-') as pasta:
+        with tempfile.TemporaryDirectory(prefix='passe1-composer-', ignore_cleanup_errors=True) as pasta:
             config = Path(pasta) / 'config'
             config.mkdir()
             ambiente = {**os.environ, 'TERM': 'xterm-256color', 'PASSE1_CONFIG_DIR': str(config), 'PASSE1_BASE_URL': f'http://127.0.0.1:{servidor.server_port}/v1'}

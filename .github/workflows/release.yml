@@ -92,7 +92,7 @@ jobs:
         with:
           path: wheels
           merge-multiple: true
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Assinar (Sigstore, sem chave) e publicar release após todos os builds
         env:
           GH_TOKEN: ${{ github.token }}

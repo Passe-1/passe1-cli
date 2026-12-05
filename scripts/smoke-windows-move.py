@@ -79,7 +79,7 @@ def executar(destino_existe):
     from passe1_engine import launcher
 
     Gateway.respostas.clear()
-    with tempfile.TemporaryDirectory(prefix="passe1-move-e2e-") as pasta:
+    with tempfile.TemporaryDirectory(prefix="passe1-move-e2e-", ignore_cleanup_errors=True) as pasta:
         raiz = Path(pasta).resolve()
         projeto = raiz / "projeto"
         projeto.mkdir()

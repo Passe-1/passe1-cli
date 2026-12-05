@@ -20,7 +20,7 @@ def main():
     import passe1_engine
 
     motor = Path(passe1_engine.__file__).parent / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
-    with tempfile.TemporaryDirectory(prefix="passe1-pty-") as pasta:
+    with tempfile.TemporaryDirectory(prefix="passe1-pty-", ignore_cleanup_errors=True) as pasta:
         with socket.socket() as porta:
             porta.bind(("127.0.0.1", 0))
             numero = porta.getsockname()[1]

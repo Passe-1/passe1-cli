@@ -51,7 +51,7 @@ def main(destino_existe=True):
         raise SystemExit('Move transacional Windows ainda não está disponível.')
     import pexpect
     anterior = Path.cwd()
-    with tempfile.TemporaryDirectory() as pasta:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
         raiz = Path(pasta).resolve()
         projeto = raiz / 'projeto'
         projeto.mkdir()
