@@ -19,6 +19,21 @@ O comando `passe1` em terminal interativo abre a interface própria do Passe1. E
 
 Para construir a partir do código-fonte, inicialize o submódulo (`git submodule update --init --recursive`), instale Bun 1.3.14 e execute `python scripts/build-engine.py` seguido de `python -m build --wheel`. O wheel inclui o motor nativo para a plataforma em que foi construído. Ele não depende de um OpenCode instalado separadamente.
 
+### Verificar a assinatura da release
+
+Cada release traz `SHA256SUMS` (hash de todos os arquivos publicados) e `SHA256SUMS.sigstore.json`, a assinatura Sigstore sem chave gerada pelo workflow de release do GitHub Actions. O instalador sempre confere o SHA-256 do wheel. Com o [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) instalado, ele também confere a assinatura e recusa a instalação se ela não bater; o `install.sh` e o `install.ps1` fazem o mesmo com o `install.py`. Para exigir a assinatura (falhar se não houver cosign ou assinatura), use `PASSE1_EXIGIR_ASSINATURA=1`.
+
+Para conferir à mão, baixe `SHA256SUMS`, `SHA256SUMS.sigstore.json` e o arquivo da release e rode:
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/Passe-1/passe1-cli/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS   # no macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+Releases anteriores à 0.9.1 não têm assinatura; o instalador avisa e segue sem verificar.
+
 ## Uso
 
 ```sh
