@@ -19,6 +19,21 @@ O comando `passe1` em terminal interativo abre a interface própria do Passe1. E
 
 Para construir a partir do código-fonte, inicialize o submódulo (`git submodule update --init --recursive`), instale Bun 1.3.14 e execute `python scripts/build-engine.py` seguido de `python -m build --wheel`. O wheel inclui o motor nativo para a plataforma em que foi construído. Ele não depende de um OpenCode instalado separadamente.
 
+### Verificar a assinatura da release
+
+Cada release traz `SHA256SUMS` (hash de todos os arquivos publicados) e `SHA256SUMS.sigstore.json`, a assinatura Sigstore sem chave gerada pelo workflow de release do GitHub Actions. O instalador sempre confere o SHA-256 do wheel. Com o [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) instalado, ele também confere a assinatura e recusa a instalação se ela não bater; o `install.sh` e o `install.ps1` fazem o mesmo com o `install.py`. Para exigir a assinatura (falhar se não houver cosign ou assinatura), use `PASSE1_EXIGIR_ASSINATURA=1`.
+
+Para conferir à mão, baixe `SHA256SUMS`, `SHA256SUMS.sigstore.json` e o arquivo da release e rode:
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/Passe-1/passe1-cli/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS   # no macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+Releases anteriores à 0.9.1 não têm assinatura; o instalador avisa e segue sem verificar.
+
 ## Uso
 
 ```sh
@@ -102,6 +117,10 @@ ao modelo escolhido; o suporte a visão depende do modelo e do gateway.
 Ao sair da interface, o Passe1 mostra `Para continuar: passe1 --continue ID`. A retomada volta ao histórico real da conversa e, na interface interativa, restaura o último modelo usado (a menos que você passe `--model`). `--continue` e `--resume` valem para as sessões da pasta atual e não combinam com `--session`.
 
 Na interface, `/usage` (ou `/uso`) mostra os tokens da conversa, o custo em R$ desde que você abriu o Passe1, os últimos 7 dias e o saldo. O custo vem do extrato da conta, então inclui outros usos da mesma conta no período, e só aparece com login de conta (`passe1 login`). Sem custo registrado (uso de passe), a CLI avisa em vez de inventar um valor.
+
+## Diagnóstico
+
+`passe1 doctor` confere a versão (contra a última release), o motor do agente, a conexão com o gateway, se a chave é aceita, o saldo, o modelo padrão, o terminal (interativo, tamanho, UTF-8), a colagem de imagem, o isolamento de comandos e as permissões de `~/.config/passe1`. Cada linha vem como `ok`, `aviso` ou `ERRO`, com a dica de correção. Sai com código 1 se houver erro. `passe1 doctor --json` devolve o mesmo para scripts. Nunca imprime a chave.
 
 ## Testes
 
