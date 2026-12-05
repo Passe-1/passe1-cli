@@ -35,7 +35,8 @@ with segurar(raiz, timeout=300):
     ambiente = os.environ.copy()
     journal_temp = tempfile.TemporaryDirectory(prefix="passe1-build-journal-")
     ambiente["PASSE1_MOVE_ROOT"] = str(Path(journal_temp.name).resolve() / "journals")
-    ambiente.update({"PASSE1_BUNDLED_RG": str(rg), "PASSE1_SECURE_PYTHON": sys.executable, "PASSE1_SECURE_ROOT": str(raiz), "OPENCODE_VERSION": match.group(1), "OPENCODE_CHANNEL": "passe1"})
+    ambiente.update({"PASSE1_BUNDLED_RG": str(rg), "PASSE1_SECURE_PYTHON": sys.executable, "PASSE1_SECURE_ROOT": str(raiz), "OPENCODE_VERSION": match.group(1), "OPENCODE_CHANNEL": "passe1", "npm_config_offline": "true"})
+    # Os testes do motor disparam npm install em segundo plano (@opencode-ai/plugin); sem rede eles falham rápido e não travam o CI.
     projeto = fonte / "packages" / "opencode"
     patches = [raiz / "patches" / "opencode-hardlinks.patch", raiz / "patches" / "opencode-child-env.patch", raiz / "patches" / "opencode-watchdog.patch"]
     aplicados = []
