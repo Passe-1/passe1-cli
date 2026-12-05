@@ -126,7 +126,7 @@ def test_agente_nao_le_nem_busca_alias_de_arquivo_sensivel(tmp_path):
 
 def test_sandbox_indisponivel_e_recusado_antes_de_chamada_ao_modelo(monkeypatch, capsys):
     monkeypatch.setattr(passe1, "_ler_chave", lambda *args: "sk-passe1-teste")
-    monkeypatch.setattr(passe1.sys, "platform", "linux")
+    monkeypatch.setattr(sandbox, "backend", lambda: (None, "indisponível neste teste"))
     monkeypatch.setattr(agente, "executar", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("não deveria chamar o modelo")))
     assert passe1.main(["agent", "--sandbox", "teste"]) == 1
     assert "indisponível" in capsys.readouterr().out.lower()

@@ -159,9 +159,18 @@ def _executar_motor(comando, ambiente):
 
 def iniciar(argv=None, *, agente=None, tui=False):
     args = list(sys.argv[1:] if argv is None else argv)
-    if agente is not None and agente.sandbox and (sys.platform != "darwin" or not os.access("/usr/bin/sandbox-exec", os.X_OK)):
-        print("Sandbox de comandos disponível somente no macOS com sandbox-exec; nenhum pedido foi enviado.")
-        return 1
+    prefixo_sandbox = None
+    if agente is not None and agente.sandbox:
+        import sandbox
+        ferramenta_sandbox, motivo = sandbox.backend()
+        if ferramenta_sandbox is None:
+            print(f"Sandbox de comandos indisponível: {motivo} Nenhum pedido foi enviado.")
+            return 1
+        try:
+            prefixo_sandbox = sandbox.prefixo_do_ambiente(_raiz() / "sandbox")
+        except OSError:
+            print("Não foi possível preparar o isolamento de comandos; nenhum pedido foi enviado.")
+            return 1
     if args and args[0] in {"login", "status", "logout", "keys", "config", "models"}:
         return passe1.main(args)
     binario = Path(__file__).resolve().parent / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
@@ -184,10 +193,11 @@ def iniciar(argv=None, *, agente=None, tui=False):
     config = {"provider": {"passe1": {"npm": "@ai-sdk/openai-compatible", "name": "Passe1", "options": {"baseURL": base}, "models": modelos}}, "model": "passe1/" + modelo, "enabled_providers": ["passe1"], "permission": {"edit": "ask", "bash": "ask", "external_directory": "ask", "webfetch": "ask", "websearch": "ask", "passe1_sensitive_read": "ask", "read": {"*": "allow", "*.env*": "ask", "*.pem": "ask", "*.key": "ask", "*.p12": "ask", "*.pfx": "ask", "*.keystore": "ask", "*.ssh/*": "ask", "*.aws/*": "ask", "*.gnupg/*": "ask", "*.config/*": "ask", "*.npmrc": "ask", "*.pypirc": "ask", "*.netrc": "ask", "*.dockerconfigjson": "ask", "*credentials*": "ask", "*secrets*": "ask", "*secret.*": "ask", "*token*": "ask", "*private_key*": "ask", "*id_rsa*": "ask", "*id_ed25519*": "ask", "*id_ecdsa*": "ask", "*service-account*": "ask"}}, "instructions": _instrucoes()}
     _guardar_credencial(chave)
     raiz = _raiz()
-    ambiente = {nome: valor for nome, valor in os.environ.items() if not nome.startswith("OPENCODE_") and nome not in {"PASSE1_API_KEY", "PASSE1_SANDBOX_COMMANDS", "PASSE1_IMAGE_STAGE", "PASSE1_IMAGE_HASHES"}}
+    ambiente = {nome: valor for nome, valor in os.environ.items() if not nome.startswith("OPENCODE_") and nome not in {"PASSE1_API_KEY", "PASSE1_SANDBOX_COMMANDS", "PASSE1_SANDBOX_PREFIX", "PASSE1_IMAGE_STAGE", "PASSE1_IMAGE_HASHES"}}
     ambiente["PWD"] = str(Path.cwd().resolve())
     if agente is not None and agente.sandbox:
         ambiente["PASSE1_SANDBOX_COMMANDS"] = "1"
+        ambiente["PASSE1_SANDBOX_PREFIX"] = json.dumps(prefixo_sandbox)
     ambiente["PASSE1_BUNDLED_RG"] = str(Path(__file__).resolve().parent / "bin" / ("rg.exe" if os.name == "nt" else "rg"))
     ambiente["PASSE1_SECURE_PYTHON"] = sys.executable
     ambiente["PASSE1_SECURE_ROOT"] = str(Path(__file__).resolve().parent.parent)

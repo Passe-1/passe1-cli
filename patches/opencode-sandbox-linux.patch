@@ -1,0 +1,194 @@
+diff --git a/packages/opencode/src/session/prompt.ts b/packages/opencode/src/session/prompt.ts
+index 807a6953..0e9d29e5 100644
+--- a/packages/opencode/src/session/prompt.ts
++++ b/packages/opencode/src/session/prompt.ts
+@@ -42,6 +42,7 @@ import { Truncate } from "@/tool/truncate"
+ import { Image } from "@/image/image"
+ import { decodeDataUrl } from "@/util/data-url"
+ import { Process } from "@/util/process"
++import { sandboxCommand } from "@/util/passe1-sandbox"
+ import { Cause, Effect, Exit, Latch, Layer, Option, Scope, Context, Schema, Types } from "effect"
+ import { InstanceState } from "@/effect/instance-state"
+ import { TaskTool, type TaskPromptOps } from "@/tool/task"
+@@ -556,11 +557,8 @@ const layer = Layer.effect(
+                 { cwd, sessionID: input.sessionID, callID: part.callID },
+                 { env: {} },
+               )
+-              const sandbox = process.env.PASSE1_SANDBOX_COMMANDS === "1"
+-              if (sandbox && process.platform !== "darwin") throw new Error("Sandbox de comandos disponível somente no macOS.")
+-              const command = sandbox ? "/usr/bin/sandbox-exec" : sh
+-              const commandArgs = sandbox ? ["-p", "(version 1)(allow default)(deny network*)(deny file-write*)", sh, ...args] : args
+-              const cmd = ChildProcess.make(command, commandArgs, {
++              const isolado = process.env.PASSE1_SANDBOX_COMMANDS === "1" ? sandboxCommand(sh, args) : undefined
++              const cmd = ChildProcess.make(isolado ? isolado.command : sh, isolado ? isolado.args : args, {
+                 cwd,
+                 extendEnv: true,
+                 env: { ...shellEnv.env, TERM: "dumb", PASSE1_IMAGE_HASHES: "" },
+@@ -1406,8 +1404,8 @@ const layer = Layer.effect(
+           Promise.all(
+             shellMatches.map(async ([, cmd]) => {
+               if (process.env.PASSE1_SANDBOX_COMMANDS === "1") {
+-                if (process.platform !== "darwin") throw new Error("Sandbox de comandos disponível somente no macOS.")
+-                return (await Process.text(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)(deny file-write*)", sh, "-c", cmd], { nothrow: true })).text
++                const isolado = sandboxCommand(sh, ["-c", cmd])
++                return (await Process.text([isolado.command, ...isolado.args], { nothrow: true })).text
+               }
+               return (await Process.text([cmd], { shell: sh, nothrow: true })).text
+             }),
+diff --git a/packages/opencode/src/tool/shell.ts b/packages/opencode/src/tool/shell.ts
+index a5ace11d..aa3a6261 100644
+--- a/packages/opencode/src/tool/shell.ts
++++ b/packages/opencode/src/tool/shell.ts
+@@ -21,6 +21,7 @@ import { ChildProcess } from "effect/unstable/process"
+ import { ChildProcessSpawner } from "effect/unstable/process/ChildProcessSpawner"
+ import { ShellPrompt, type Parameters } from "./shell/prompt"
+ import { BashArity } from "@/permission/arity"
++import { sandboxCommand } from "@/util/passe1-sandbox"
+ 
+ export { Parameters } from "./shell/prompt"
+ 
+@@ -295,17 +296,15 @@ function cmd(shell: string, command: string, cwd: string, env: NodeJS.ProcessEnv
+   const root = process.env.PASSE1_SECURE_ROOT
+   if (process.platform !== "win32" && python && root) {
+     const sandbox = process.env.PASSE1_SANDBOX_COMMANDS === "1"
+-    if (sandbox && process.platform !== "darwin") throw new Error("Sandbox de comandos disponível somente no macOS.")
+-    const args = sandbox
+-      ? ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)(deny file-write*)", shell, "-c", command]
+-      : [shell, "-c", command]
++    const isolado = sandbox ? sandboxCommand(shell, ["-c", command]) : undefined
++    const args = isolado ? [isolado.command, ...isolado.args] : [shell, "-c", command]
+     return ChildProcess.make(python, [path.join(root, "passe1_engine", "server_watchdog.py"), "0", ...args], {
+       cwd, env, stdin: "pipe", detached: true,
+     })
+   }
+   if (process.env.PASSE1_SANDBOX_COMMANDS === "1") {
+-    if (process.platform !== "darwin") throw new Error("Sandbox de comandos disponível somente no macOS.")
+-    return ChildProcess.make("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)(deny network*)(deny file-write*)", shell, "-c", command], {
++    const isolado = sandboxCommand(shell, ["-c", command])
++    return ChildProcess.make(isolado.command, isolado.args, {
+       cwd, env, stdin: "ignore", detached: true,
+     })
+   }
+diff --git a/packages/opencode/src/util/passe1-sandbox.ts b/packages/opencode/src/util/passe1-sandbox.ts
+new file mode 100644
+index 00000000..678a48cb
+--- /dev/null
++++ b/packages/opencode/src/util/passe1-sandbox.ts
+@@ -0,0 +1,12 @@
++/** Prefixo de isolamento dos comandos (macOS: Seatbelt; Linux: bubblewrap), montado pelo launcher do Passe1. */
++export function sandboxCommand(shell: string, args: string[]): { command: string; args: string[] } {
++  let prefix: unknown
++  try {
++    prefix = JSON.parse(process.env.PASSE1_SANDBOX_PREFIX ?? "null")
++  } catch {
++    prefix = undefined
++  }
++  if (!Array.isArray(prefix) || prefix.length < 2 || !prefix.every((item) => typeof item === "string"))
++    throw new Error("Sandbox de comandos indisponível: o Passe1 não preparou o isolamento desta plataforma.")
++  return { command: prefix[0], args: [...prefix.slice(1), shell, ...args] }
++}
+diff --git a/packages/opencode/test/session/prompt.test.ts b/packages/opencode/test/session/prompt.test.ts
+index aacfc1b3..2ac945a9 100644
+--- a/packages/opencode/test/session/prompt.test.ts
++++ b/packages/opencode/test/session/prompt.test.ts
+@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm"
+ import { EventV2Bridge } from "@/event-v2-bridge"
+ import { expect } from "bun:test"
+ import { Cause, Deferred, Duration, Effect, Exit, Fiber, Layer } from "effect"
++import os from "os"
+ import path from "path"
+ import { fileURLToPath } from "url"
+ import { NamedError } from "@opencode-ai/core/util/error"
+@@ -2469,15 +2470,26 @@ noLLMServer.instance(
+   30_000,
+ )
+ 
++function prefixoSandbox(): string | undefined {
++  const python = process.env.PASSE1_SECURE_PYTHON
++  const root = process.env.PASSE1_SECURE_ROOT
++  if (!python || !root) return undefined
++  const r = Bun.spawnSync([python, path.join(root, "sandbox.py"), "--prefixo", os.tmpdir()])
++  return r.exitCode === 0 ? r.stdout.toString().trim() : undefined
++}
++
+ unixNoLLMServer(
+   "sandbox protege shell direto da TUI",
+   () => withSh(() => Effect.gen(function* () {
+-    if (process.platform !== "darwin") return
++    const prefixo = prefixoSandbox()
++    if (!prefixo) return
+     const { directory: dir } = yield* TestInstance
+     const { prompt, chat } = yield* boot()
+     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("NETWORK_ALLOWED") })
+     const anterior = process.env.PASSE1_SANDBOX_COMMANDS
++    const anteriorPrefixo = process.env.PASSE1_SANDBOX_PREFIX
+     process.env.PASSE1_SANDBOX_COMMANDS = "1"
++    process.env.PASSE1_SANDBOX_PREFIX = prefixo
+     try {
+       const result = yield* prompt.shell({ sessionID: chat.id, agent: "build", command: `cat /etc/hosts; touch ${JSON.stringify(path.join(dir, "negado"))}; /usr/bin/curl -sS -m 3 http://127.0.0.1:${server.port}` })
+       const tool = completedTool(result.parts)
+@@ -2490,6 +2502,8 @@ unixNoLLMServer(
+       server.stop(true)
+       if (anterior === undefined) delete process.env.PASSE1_SANDBOX_COMMANDS
+       else process.env.PASSE1_SANDBOX_COMMANDS = anterior
++      if (anteriorPrefixo === undefined) delete process.env.PASSE1_SANDBOX_PREFIX
++      else process.env.PASSE1_SANDBOX_PREFIX = anteriorPrefixo
+     }
+   })),
+   { config: cfg },
+diff --git a/packages/opencode/test/tool/shell.test.ts b/packages/opencode/test/tool/shell.test.ts
+index ca79b21f..b2f03d7d 100644
+--- a/packages/opencode/test/tool/shell.test.ts
++++ b/packages/opencode/test/tool/shell.test.ts
+@@ -181,13 +181,24 @@ const mustTruncate = (result: {
+   )
+ }
+ 
++function prefixoSandbox(): string | undefined {
++  const python = process.env.PASSE1_SECURE_PYTHON
++  const root = process.env.PASSE1_SECURE_ROOT
++  if (!python || !root) return undefined
++  const r = Bun.spawnSync([python, path.join(root, "sandbox.py"), "--prefixo", os.tmpdir()])
++  return r.exitCode === 0 ? r.stdout.toString().trim() : undefined
++}
++
+ describe("tool.shell", () => {
+   it.live("sandbox bloqueia escrita e rede sem bloquear leitura", () => Effect.gen(function* () {
+-    if (process.platform !== "darwin") return
++    const prefixo = prefixoSandbox()
++    if (!prefixo) return
+     const tmp = yield* tmpdirScoped()
+     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("NETWORK_ALLOWED") })
+     const anterior = process.env.PASSE1_SANDBOX_COMMANDS
++    const anteriorPrefixo = process.env.PASSE1_SANDBOX_PREFIX
+     process.env.PASSE1_SANDBOX_COMMANDS = "1"
++    process.env.PASSE1_SANDBOX_PREFIX = prefixo
+     try {
+       const result = yield* runIn(tmp, run({ command: `cat /etc/hosts; touch ${JSON.stringify(path.join(tmp, "negado"))}; /usr/bin/curl -sS -m 3 http://127.0.0.1:${server.port}` }))
+       expect(result.metadata.exit).not.toBe(0)
+@@ -198,6 +209,25 @@ describe("tool.shell", () => {
+       server.stop(true)
+       if (anterior === undefined) delete process.env.PASSE1_SANDBOX_COMMANDS
+       else process.env.PASSE1_SANDBOX_COMMANDS = anterior
++      if (anteriorPrefixo === undefined) delete process.env.PASSE1_SANDBOX_PREFIX
++      else process.env.PASSE1_SANDBOX_PREFIX = anteriorPrefixo
++    }
++  }))
++
++  it.live("sandbox recusa comando quando o isolamento não foi preparado", () => Effect.gen(function* () {
++    const tmp = yield* tmpdirScoped()
++    const anterior = process.env.PASSE1_SANDBOX_COMMANDS
++    const anteriorPrefixo = process.env.PASSE1_SANDBOX_PREFIX
++    process.env.PASSE1_SANDBOX_COMMANDS = "1"
++    delete process.env.PASSE1_SANDBOX_PREFIX
++    try {
++      const falha = yield* runIn(tmp, run({ command: `touch ${JSON.stringify(path.join(tmp, "executou"))}` })).pipe(Effect.exit)
++      expect(Exit.isFailure(falha) || (falha as any).value?.metadata?.exit !== 0).toBe(true)
++      expect(yield* Effect.promise(() => Bun.file(path.join(tmp, "executou")).exists())).toBe(false)
++    } finally {
++      if (anterior === undefined) delete process.env.PASSE1_SANDBOX_COMMANDS
++      else process.env.PASSE1_SANDBOX_COMMANDS = anterior
++      if (anteriorPrefixo !== undefined) process.env.PASSE1_SANDBOX_PREFIX = anteriorPrefixo
+     }
+   }))
+ 
