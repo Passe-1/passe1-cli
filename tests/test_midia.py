@@ -416,3 +416,17 @@ def test_models_esconde_midia_e_launcher_tambem(capsys):
     assert [m["id"] for m in json.loads(capsys.readouterr().out)] == ["chat-a"]
     from passe1_engine import launcher
     assert list(launcher._catalogo("https://gw.teste/v1", CHAVE, "chat-a")) == ["chat-a"]
+
+
+def test_catalogo_hostil_e_filtrado(capsys):
+    logar()
+    sujo = {"midia": [
+        {"modelo": "bom", "tipo": "image", "unidade": "\x1b[31mimagem", "precos": [
+            {"operacao": "generate", "resolucao": "1K", "brl": "1"},
+            {"operacao": "generate", "resolucao": "\x1b[2J", "brl": "1"}]},
+        {"modelo": "\x1b]0;x\x07", "tipo": "image", "precos": []},
+        {"modelo": 5, "tipo": "image"}, "lixo"]}
+    servidor(catalogo=sujo)
+    assert rodar("midia") == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "bom" in out and "por unidade" in out

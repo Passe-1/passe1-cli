@@ -45,7 +45,7 @@ def _decimal(texto) -> Decimal | None:
         valor = Decimal(str(texto))
     except (InvalidOperation, ValueError):
         return None
-    return valor if valor.is_finite() and valor >= 0 else None
+    return valor if valor.is_finite() and 0 <= valor <= 100000 else None
 
 
 def buscar_catalogo(cliente: httpx.Client) -> list[dict]:
@@ -60,7 +60,25 @@ def buscar_catalogo(cliente: httpx.Client) -> list[dict]:
         itens = resp.json().get("midia", [])
     except (ValueError, AttributeError):
         itens = []
-    return [i for i in itens if isinstance(i, dict) and i.get("modelo") and i.get("tipo") in ("image", "video")]
+    return [limpar(i) for i in itens if _item_valido(i)]
+
+
+_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+
+
+def _item_valido(i) -> bool:
+    return isinstance(i, dict) and i.get("tipo") in ("image", "video") and isinstance(i.get("modelo"), str) and bool(_ID.fullmatch(i["modelo"]))
+
+
+def limpar(item: dict) -> dict:
+    """Tudo que o servidor manda e vai para o terminal passa por padrão estrito (sem escape de terminal)."""
+    precos = []
+    for p in item.get("precos", []):
+        if isinstance(p, dict) and _ID.fullmatch(str(p.get("operacao", ""))) and _ID.fullmatch(str(p.get("resolucao", "x"))):
+            precos.append({"operacao": p["operacao"], "resolucao": str(p.get("resolucao", "")), "brl": p.get("brl")})
+    unidade = item.get("unidade")
+    return {"modelo": item["modelo"], "tipo": item["tipo"], "precos": precos,
+            "unidade": unidade if isinstance(unidade, str) and re.fullmatch(r"[a-zA-Zçãé ]{1,20}", unidade) else "unidade"}
 
 
 def preco_unitario(item: dict, operacao: str, resolucao: str | None) -> tuple[Decimal, str]:
