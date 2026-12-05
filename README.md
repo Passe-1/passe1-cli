@@ -103,6 +103,10 @@ Ao sair da interface, o Passe1 mostra `Para continuar: passe1 --continue ID`. A 
 
 Na interface, `/usage` (ou `/uso`) mostra os tokens da conversa, o custo em R$ desde que você abriu o Passe1, os últimos 7 dias e o saldo. O custo vem do extrato da conta, então inclui outros usos da mesma conta no período, e só aparece com login de conta (`passe1 login`). Sem custo registrado (uso de passe), a CLI avisa em vez de inventar um valor.
 
+## Diagnóstico
+
+`passe1 doctor` confere a versão (contra a última release), o motor do agente, a conexão com o gateway, se a chave é aceita, o saldo, o modelo padrão, o terminal (interativo, tamanho, UTF-8), a colagem de imagem, o isolamento de comandos e as permissões de `~/.config/passe1`. Cada linha vem como `ok`, `aviso` ou `ERRO`, com a dica de correção. Sai com código 1 se houver erro. `passe1 doctor --json` devolve o mesmo para scripts. Nunca imprime a chave.
+
 ## Testes
 
 ```sh
