@@ -17,7 +17,7 @@ def main():
     if not Path(binario).is_file():
         raise RuntimeError('Motor instalado não encontrado.')
     codigo = 'import os,sys; os.execvpe(sys.argv[1], sys.argv[1:], os.environ)'
-    with tempfile.TemporaryDirectory() as pasta:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
         ambiente = {chave: valor for chave, valor in os.environ.items() if chave.upper() in {'SYSTEMROOT', 'WINDIR', 'PATH', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE'}}
         ambiente.update({
             'XDG_CONFIG_HOME': str(Path(pasta) / 'config'),

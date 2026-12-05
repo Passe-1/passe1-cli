@@ -44,7 +44,7 @@ def main():
     anterior = Path.cwd()
     processo = None
     try:
-        with tempfile.TemporaryDirectory() as pasta:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
             os.chdir(pasta)
             raiz = Path(pasta)
             pronto, vivo, marcador = raiz / "pronto", raiz / "vivo", raiz / "sobreviveu"

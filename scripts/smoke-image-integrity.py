@@ -18,7 +18,7 @@ spec.loader.exec_module(modulo)
 
 def main():
     anterior = Path.cwd()
-    with tempfile.TemporaryDirectory() as pasta:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
         raiz = Path(pasta)
         arquivo = raiz / 'foto.png'
         arquivo.write_bytes(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'))

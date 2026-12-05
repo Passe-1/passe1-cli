@@ -98,7 +98,7 @@ def main():
     servidor = ThreadingHTTPServer(("127.0.0.1", 0), modulo.Gateway)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
-        with tempfile.TemporaryDirectory() as pasta:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
             try:
                 config = Path(pasta) / "config"
                 config.mkdir()

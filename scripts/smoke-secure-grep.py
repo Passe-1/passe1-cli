@@ -51,7 +51,7 @@ class Gateway(BaseHTTPRequestHandler):
 
 def main():
     original = Path.cwd()
-    with tempfile.TemporaryDirectory() as pasta:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
         raiz = Path(pasta) / 'projeto'
         raiz.mkdir()
         (raiz / 'publico.txt').write_text('BUSCA_SEGURA_FIXTURE', encoding='utf-8')

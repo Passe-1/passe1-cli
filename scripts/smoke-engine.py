@@ -46,7 +46,7 @@ class Gateway(BaseHTTPRequestHandler):
 
 def main():
     anterior = Path.cwd()
-    with tempfile.TemporaryDirectory() as pasta:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
         os.chdir(pasta)
         try:
             executar(pasta)
