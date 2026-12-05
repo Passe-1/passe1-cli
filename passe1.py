@@ -31,7 +31,7 @@ import httpx
 import midia
 from terminal import seguro as _terminal_seguro
 
-VERSAO = "0.6.0"
+VERSAO = "0.7.0"
 SISTEMA_PADRAO = "Você é o assistente do Passe1. Responda SEMPRE em português do Brasil, de forma clara e direta. Nunca misture idiomas na mesma resposta. Só use outro idioma se a pessoa pedir explicitamente."
 BASE_URL_PADRAO = "https://passe.dehor.com.br/v1"
 PREFIXO_CHAVE = "sk-passe1-"
@@ -1044,9 +1044,33 @@ def cmd_chat(args: argparse.Namespace) -> int:
     return _repl(base, chave, modelo, input, args.skill, imagens)
 
 
+def _pedido_retomada(args: argparse.Namespace) -> str | None:
+    """Normaliza --continue/--resume: 'ultima', 'lista' ou um id de sessão."""
+    from passe1_engine.retomada import eh_id
+
+    pedido = None
+    for valor, padrao in ((args.continuar, "ultima"), (args.retomar, "lista")):
+        if valor is None:
+            continue
+        if pedido is not None:
+            raise ValueError("Use só um entre --continue e --resume.")
+        if valor == padrao or eh_id(valor):
+            pedido = valor
+        else:  # o valor era o começo da tarefa, não um id
+            args.tarefa = [valor, *args.tarefa]
+            pedido = padrao
+    if pedido and args.session:
+        raise ValueError("--session não combina com --continue/--resume.")
+    args.retomada = pedido
+    return pedido
+
+
 def cmd_agent(args: argparse.Namespace) -> int:
     import agente
 
+    if _pedido_retomada(args):
+        from passe1_engine.launcher import iniciar
+        return iniciar([], agente=args, tui=not args.tarefa and sys.stdin.isatty() and sys.stdout.isatty())
     if not args.tarefa and sys.stdin.isatty() and sys.stdout.isatty():
         from passe1_engine.launcher import iniciar
         if not args.model and not args.sandbox and not args.base_url and not args.session and not args.image:
@@ -1412,6 +1436,8 @@ def montar_parser() -> argparse.ArgumentParser:
     p_agent.add_argument("--sandbox", action="store_true", help="Bloquear escrita e rede dos comandos aprovados (macOS; somente leitura).")
     p_agent.add_argument("--session", help="Nome para salvar e retomar o histórico local do agente.")
     p_agent.add_argument("--image", action="append", help="Imagem local (repita para anexar mais de uma).")
+    p_agent.add_argument("-c", "--continue", dest="continuar", nargs="?", const="ultima", help="Retomar a última sessão desta pasta (ou a do id informado).")
+    p_agent.add_argument("-r", "--resume", dest="retomar", nargs="?", const="lista", help="Escolher numa lista a sessão a retomar (ou informar o id).")
     p_agent.set_defaults(func=cmd_agent)
 
     p_recover = sub.add_parser("recover", help="Recuperar uma edição Windows interrompida.")
@@ -1488,6 +1514,8 @@ def main(argv: list[str] | None = None) -> int:
             return iniciar([])
         if not argumentos:
             argumentos = ["agent"]
+        elif argumentos[0] in {"-c", "--continue", "-r", "--resume"}:
+            argumentos = ["agent", *argumentos]
         args = montar_parser().parse_args(argumentos)
         return int(args.func(args))
     except ValueError as exc:

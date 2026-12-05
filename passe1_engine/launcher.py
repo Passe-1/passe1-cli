@@ -197,6 +197,19 @@ def iniciar(argv=None, *, agente=None, tui=False):
         imagens_validadas = passe1._imagens(agente.image or [])
         comando = [str(binario)] + ([] if tui else ["run"]) + ["--pure", "-m", "passe1/" + modelo]
         id_sessao = None
+        retomada = getattr(agente, "retomada", None)
+        if retomada:
+            from passe1_engine.retomada import resolver, sessoes_da_pasta
+            try:
+                sessoes = sessoes_da_pasta(binario, ambiente, Path.cwd())
+            except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+                print("Não foi possível listar as sessões desta pasta.")
+                return 1
+            id_sessao, erro = resolver(retomada, sessoes, interativo=sys.stdin.isatty() and sys.stdout.isatty())
+            if erro:
+                print(erro)
+                return 1
+            comando += ["--session", id_sessao]
         if agente.session:
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", agente.session):
                 print("Nome de sessão inválido.")
@@ -235,7 +248,7 @@ def iniciar(argv=None, *, agente=None, tui=False):
                 url = parte["image_url"]["url"]
                 mime = url.split(";", 1)[0].removeprefix("data:")
                 anexos.append({"type": "file", "mime": mime, "filename": f"imagem-{indice}", "url": url})
-            return iniciar_tui(binario, ambiente, modelo, sessao=id_sessao, imagens=anexos, tarefa=" ".join(agente.tarefa))
+            return iniciar_tui(binario, ambiente, modelo, sessao=id_sessao, imagens=anexos, tarefa=" ".join(agente.tarefa), restaurar_modelo=bool(retomada) and not agente.model)
         comando.extend(agente.tarefa)
         pasta_imagens = None
         try:

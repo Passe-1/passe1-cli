@@ -738,7 +738,7 @@ class Interface:
         self.app.invalidate()
 
 
-async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None):
+async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None, restaurar_modelo=False):
     cabecalhos = {'x-opencode-directory': quote(str(Path.cwd().resolve()), safe='')}
     async with httpx.AsyncClient(base_url=url, auth=('opencode', segredo), headers=cabecalhos, trust_env=False, timeout=30) as cliente:
         if not sessao:
@@ -746,6 +746,7 @@ async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None)
             resposta.raise_for_status()
             sessao = resposta.json()['id']
         interface = Interface(cliente, modelo, sessao, imagens, modelos)
+        carregadas = 0
         if sessao:
             resposta = await cliente.get(f'/session/{sessao}/message')
             resposta.raise_for_status()
@@ -754,6 +755,10 @@ async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None)
                 papel = info.get('role')
                 if papel not in {'user', 'assistant'}:
                     continue
+                carregadas += 1
+                usado = info.get('model') or {}
+                if restaurar_modelo and papel == 'user' and usado.get('providerID') == 'passe1' and usado.get('modelID') in interface.modelos:
+                    interface.modelo = usado['modelID']
                 if papel == 'assistant':
                     for parte in mensagem.get('parts', []):
                         if parte.get('type') == 'step-finish':
@@ -780,16 +785,18 @@ async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None)
                 except asyncio.CancelledError:
                     pass
         await iniciar()
+    if sessao and (carregadas or interface.historico):
+        print(f'Para continuar: passe1 --continue {sessao}')
     return 0
 
 
-def iniciar(binario, ambiente, modelo, sessao=None, imagens=None, tarefa=''):
+def iniciar(binario, ambiente, modelo, sessao=None, imagens=None, tarefa='', restaurar_modelo=False):
     processo = None
     try:
         processo, url, segredo = _servidor(binario, ambiente)
         config = json.loads(ambiente.get('OPENCODE_CONFIG_CONTENT', '{}'))
         modelos = tuple(config.get('provider', {}).get('passe1', {}).get('models', {}))
-        return asyncio.run(_executar(url, segredo, modelo, sessao, imagens or [], tarefa, modelos))
+        return asyncio.run(_executar(url, segredo, modelo, sessao, imagens or [], tarefa, modelos, restaurar_modelo))
     except (httpx.HTTPError, OSError, ValueError, KeyError, EOFError, RuntimeError, queue.Empty, asyncio.TimeoutError):
         print('Não foi possível iniciar a interface do Passe1. Tente novamente.')
         return 1

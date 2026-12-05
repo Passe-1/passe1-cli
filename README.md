@@ -43,6 +43,12 @@ passe1 agent
 passe1 agent --sandbox
 # /limpar inicia outro contexto; /sair encerra
 
+# voltar a uma conversa depois de fechar o terminal
+passe1 --continue            # sessão mais recente desta pasta (atalho: -c)
+passe1 --continue ID         # aquela sessão
+passe1 --resume              # escolhe numa lista (atalho: -r)
+passe1 --resume ID
+
 # salvar e retomar explicitamente a mesma sessão
 passe1 agent --session projeto "investigue o bug"
 passe1 agent --session projeto "continue"
@@ -92,6 +98,8 @@ Opções globais: `--base-url` (aponta para outro gateway, ex. o local) e
 salva e, por fim, padrão do CLI. Login de conta exige HTTPS, exceto localhost. `--image` pode ser repetido e
 aceita PNG, JPEG, GIF ou WebP, com até 4 MiB no total. As imagens são enviadas
 ao modelo escolhido; o suporte a visão depende do modelo e do gateway.
+
+Ao sair da interface, o Passe1 mostra `Para continuar: passe1 --continue ID`. A retomada volta ao histórico real da conversa e, na interface interativa, restaura o último modelo usado (a menos que você passe `--model`). `--continue` e `--resume` valem para as sessões da pasta atual e não combinam com `--session`.
 
 ## Testes
 
