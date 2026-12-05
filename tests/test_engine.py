@@ -142,8 +142,8 @@ def test_agente_legado_com_imagem_e_sessao_cria_titulo_no_motor(tmp_path, monkey
 def test_agente_legado_recusa_sandbox_nao_suportado(tmp_path, capsys, monkeypatch):
     import argparse
     args = argparse.Namespace(base_url=None, model=None, session=None, sandbox=True, image=None, tarefa=['teste'])
-    monkeypatch.setattr(launcher.sys, 'platform', 'linux')
     with patch.object(launcher.Path, 'is_file', return_value=True), \
+         patch('sandbox.backend', return_value=(None, 'indisponível neste teste')), \
          patch.object(launcher.passe1, '_ler_chave', return_value='sk-passe1-ficticia'), \
          patch.object(launcher.passe1, '_dir_config', return_value=tmp_path), \
          patch.object(launcher, '_catalogo', return_value={}), \

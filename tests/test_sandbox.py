@@ -62,12 +62,13 @@ def test_bloqueia_rede_mesmo_local(tmp_path):
 @pytest.mark.skipif(not _com_isolamento(), reason="precisa de sandbox-exec (macOS) ou bubblewrap funcional (Linux)")
 def test_timeout_encerra_grupo_incluindo_processo_em_background(tmp_path):
     sandbox = _sandbox()
-    code, output, timeout = sandbox.executar("sleep 10 & echo $!; wait", tmp_path, timeout=0.3)
+    code, output, timeout = sandbox.executar("sleep 13.37 & wait", tmp_path, timeout=0.3)
     assert timeout and code is None
-    pid = int(output.strip())
-    time.sleep(0.1)
-    ps = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False)
-    assert ps.returncode != 0 or ps.stdout.strip().startswith("Z")
+    time.sleep(0.2)
+    # o pid dentro do namespace do bwrap não vale fora dele: procura pela duração única
+    ps = subprocess.run(["/bin/ps", "-eo", "stat=,args="], capture_output=True, text=True, check=False)
+    vivos = [l for l in ps.stdout.splitlines() if "sleep 13.37" in l and not l.split()[0].startswith("Z")]
+    assert not vivos
 
 
 @pytest.mark.skipif(not _com_isolamento(), reason="precisa de sandbox-exec (macOS) ou bubblewrap funcional (Linux)")
@@ -101,12 +102,13 @@ def test_bloqueia_conexao_por_socket_unix(tmp_path):
 @pytest.mark.skipif(not _com_isolamento(), reason="precisa de sandbox-exec (macOS) ou bubblewrap funcional (Linux)")
 def test_fim_normal_encerra_processo_em_background(tmp_path):
     sandbox = _sandbox()
-    code, output, timeout = sandbox.executar("sleep 10 & echo $!", tmp_path, timeout=2)
+    code, output, timeout = sandbox.executar("sleep 13.37 & echo ok", tmp_path, timeout=2)
     assert code == 0 and not timeout
-    pid = int(output.strip())
-    time.sleep(0.1)
-    ps = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False)
-    assert ps.returncode != 0 or ps.stdout.strip().startswith("Z")
+    time.sleep(0.2)
+    # o pid dentro do namespace do bwrap não vale fora dele: procura pela duração única
+    ps = subprocess.run(["/bin/ps", "-eo", "stat=,args="], capture_output=True, text=True, check=False)
+    vivos = [l for l in ps.stdout.splitlines() if "sleep 13.37" in l and not l.split()[0].startswith("Z")]
+    assert not vivos
 
 
 @pytest.mark.skipif(not _com_isolamento(), reason="precisa de sandbox-exec (macOS) ou bubblewrap funcional (Linux)")
@@ -274,7 +276,7 @@ def test_linux_real_bloqueia_escrita_e_rede_mas_deixa_ler(tmp_path):
 @pytest.mark.skipif(not _linux_com_bwrap(), reason="precisa de Linux com bubblewrap funcional")
 def test_linux_real_mata_filhos_no_timeout_e_nao_ve_processos_do_host(tmp_path):
     sandbox = _sandbox()
-    code, saida, expirou = sandbox.executar("sleep 10 & echo $!; wait", tmp_path, timeout=0.5)
+    code, saida, expirou = sandbox.executar("sleep 13.37 & wait", tmp_path, timeout=0.5)
     assert expirou
     code, saida, _ = sandbox.executar("ls /proc | grep -c '^[0-9]'", tmp_path)
     assert code == 0 and int(saida.strip()) < 20  # namespace de PID próprio
