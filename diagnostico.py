@@ -156,10 +156,11 @@ def checar_terminal(ambiente=None, tty=None, tamanho=None) -> Checagem:
     return Checagem("terminal", OK, ", ".join(partes))
 
 
-def checar_colar_imagem(procurar=shutil.which) -> Checagem:
-    if sys.platform == "darwin":
+def checar_colar_imagem(procurar=shutil.which, plataforma=None, windows=None) -> Checagem:
+    plataforma = plataforma or sys.platform
+    if plataforma == "darwin":
         ferramentas = ("osascript", "pngpaste")
-    elif os.name == "nt":
+    elif os.name == "nt" if windows is None else windows:
         return Checagem("clipboard", OK, "colar imagem via PowerShell")
     else:
         ferramentas = ("wl-paste", "xclip")
@@ -169,8 +170,8 @@ def checar_colar_imagem(procurar=shutil.which) -> Checagem:
     return Checagem("clipboard", AVISO, "sem ferramenta para colar imagem da área de transferência", f"Instale {ferramentas[0]} ou use /anexar CAMINHO.")
 
 
-def checar_sandbox() -> Checagem:
-    if sys.platform == "darwin" and os.access("/usr/bin/sandbox-exec", os.X_OK):
+def checar_sandbox(plataforma=None, executavel=os.access) -> Checagem:
+    if (plataforma or sys.platform) == "darwin" and executavel("/usr/bin/sandbox-exec", os.X_OK):
         return Checagem("sandbox", OK, "disponível (macOS Seatbelt): use agent --sandbox")
     return Checagem("sandbox", AVISO, "indisponível nesta plataforma: comandos aprovados rodam sem isolamento", "Revise cada comando antes de aprovar.")
 
@@ -179,9 +180,9 @@ def _perm_frouxa(caminho: Path) -> bool:
     return bool(caminho.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO))
 
 
-def checar_permissoes() -> Checagem:
+def checar_permissoes(windows=None) -> Checagem:
     pasta = passe1._dir_config()
-    if os.name == "nt":
+    if os.name == "nt" if windows is None else windows:
         return Checagem("permissoes", OK, f"{pasta} (permissões por ACL; use passe1 recover-credential se avisado)")
     if not pasta.exists():
         return Checagem("permissoes", OK, f"{pasta} ainda não existe (será criada no login)")

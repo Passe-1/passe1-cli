@@ -168,22 +168,17 @@ def test_terminal_variantes():
     assert "TERM" in ruim.detalhe and "estreita" in ruim.detalhe and "UTF-8" in ruim.detalhe and "NO_COLOR" in ruim.detalhe
 
 
-def test_clipboard_com_e_sem_ferramenta(monkeypatch):
-    assert diagnostico.checar_colar_imagem(lambda nome: "/bin/" + nome).status == diagnostico.OK
-    monkeypatch.setattr(diagnostico.sys, "platform", "linux")
-    monkeypatch.setattr(diagnostico.os, "name", "posix")
-    assert diagnostico.checar_colar_imagem(lambda nome: None).status == diagnostico.AVISO
-    assert "xclip" in diagnostico.checar_colar_imagem(lambda n: n == "xclip").detalhe
-    monkeypatch.setattr(diagnostico.os, "name", "nt")
-    assert diagnostico.checar_colar_imagem().status == diagnostico.OK
+def test_clipboard_com_e_sem_ferramenta():
+    assert diagnostico.checar_colar_imagem(lambda nome: "/bin/" + nome, "darwin", False).status == diagnostico.OK
+    assert diagnostico.checar_colar_imagem(lambda nome: None, "linux", False).status == diagnostico.AVISO
+    assert "xclip" in diagnostico.checar_colar_imagem(lambda n: n == "xclip", "linux", False).detalhe
+    assert diagnostico.checar_colar_imagem(lambda n: None, "win32", True).status == diagnostico.OK
 
 
-def test_sandbox_por_plataforma(monkeypatch):
-    monkeypatch.setattr(diagnostico.sys, "platform", "darwin")
-    monkeypatch.setattr(diagnostico.os, "access", lambda *a: True)
-    assert diagnostico.checar_sandbox().status == diagnostico.OK
-    monkeypatch.setattr(diagnostico.sys, "platform", "linux")
-    assert diagnostico.checar_sandbox().status == diagnostico.AVISO
+def test_sandbox_por_plataforma():
+    assert diagnostico.checar_sandbox("darwin", lambda *a: True).status == diagnostico.OK
+    assert diagnostico.checar_sandbox("darwin", lambda *a: False).status == diagnostico.AVISO
+    assert diagnostico.checar_sandbox("linux", lambda *a: True).status == diagnostico.AVISO
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="modo POSIX")
@@ -201,9 +196,8 @@ def test_permissoes_da_pasta_de_config():
     os.chmod(pasta, stat.S_IRWXU)
 
 
-def test_permissoes_windows_nao_mede_modo(monkeypatch):
-    monkeypatch.setattr(diagnostico.os, "name", "nt")
-    assert diagnostico.checar_permissoes().status == diagnostico.OK
+def test_permissoes_windows_nao_mede_modo():
+    assert diagnostico.checar_permissoes(windows=True).status == diagnostico.OK
 
 
 def test_motor_ausente_e_que_nao_executa(monkeypatch, tmp_path):
