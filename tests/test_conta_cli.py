@@ -119,6 +119,8 @@ def test_criar_chave_explicitamente_guarda_credencial_sem_expor(monkeypatch, cap
 def test_uso_da_conta_lista_custo_por_modelo(monkeypatch, capsys):
     passe1._guardar_sessao("https://gateway.teste", "passe1_session", "token")
     def handler(request):
+        if request.url.path == "/api/me/saldo":
+            return httpx.Response(404)
         assert request.url.path == "/api/me/uso"
         return httpx.Response(200, json={"por_modelo": [{"modelo": "modelo-a", "requests": 3, "tokens_entrada": 100, "tokens_saida": 20, "custo_centavos": 125}]})
     monkeypatch.setattr(passe1, "_transporte", httpx.MockTransport(handler))
