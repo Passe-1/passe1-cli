@@ -1166,9 +1166,12 @@ def cmd_agent(args: argparse.Namespace) -> int:
     except RuntimeError as exc:
         print(str(exc))
         return 1
-    if args.sandbox and (sys.platform != "darwin" or not os.access("/usr/bin/sandbox-exec", os.X_OK)):
-        print("Sandbox de comandos indisponível nesta plataforma; nenhum pedido foi enviado.")
-        return 1
+    if args.sandbox:
+        import sandbox
+        ferramenta, motivo = sandbox.backend()
+        if ferramenta is None:
+            print(f"Sandbox de comandos indisponível: {motivo} Nenhum pedido foi enviado.")
+            return 1
     tarefa = " ".join(args.tarefa).strip()
     interativo = not tarefa
     if interativo and not sys.stdin.isatty():
@@ -1511,7 +1514,7 @@ def montar_parser() -> argparse.ArgumentParser:
     p_agent = sub.add_parser("agent", help="Trabalhar em código no projeto atual.")
     p_agent.add_argument("tarefa", nargs="*", help="Tarefa a executar no projeto.")
     p_agent.add_argument("--model", default=None, help="Modelo com suporte a ferramentas.")
-    p_agent.add_argument("--sandbox", action="store_true", help="Bloquear escrita e rede dos comandos aprovados (macOS; somente leitura).")
+    p_agent.add_argument("--sandbox", action="store_true", help="Bloquear escrita e rede dos comandos aprovados (macOS e Linux; somente leitura).")
     p_agent.add_argument("--session", help="Nome para salvar e retomar o histórico local do agente.")
     p_agent.add_argument("--image", action="append", help="Imagem local (repita para anexar mais de uma).")
     p_agent.add_argument("-c", "--continue", dest="continuar", nargs="?", const="ultima", help="Retomar a última sessão desta pasta (ou a do id informado).")

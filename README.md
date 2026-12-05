@@ -39,7 +39,7 @@ passe1 models
 
 # agente interativo
 passe1 agent
-# no macOS: bloqueia escrita e rede dos comandos aprovados
+# macOS e Linux: bloqueia escrita e rede dos comandos aprovados
 passe1 agent --sandbox
 # /limpar inicia outro contexto; /sair encerra
 
@@ -133,7 +133,7 @@ O gateway que serve o instalador mantém atualmente uma cópia do CLI. Alteraç�
   Arquivos com nomes sensíveis conhecidos, como `.env` e chaves privadas, exigem
   aprovação antes da leitura e são ignorados pela busca. Essa identificação não
   encontra todos os segredos possíveis; revise seu projeto e os comandos aprovados.
-- `agent --sandbox` bloqueia escrita em qualquer local e rede para comandos aprovados no macOS; testes ou builds que precisam gravar arquivos podem falhar. Não bloqueia leitura de arquivos externos nem acesso a variáveis de ambiente; não o use como proteção de segredos. Em plataformas sem suporte, essa opção é recusada. Processos que se desvinculam do grupo podem continuar após o comando. Sem a opção, comandos aprovados não têm esse isolamento.
+- `agent --sandbox` bloqueia escrita em qualquer local e rede para comandos aprovados (macOS: Seatbelt; Linux: bubblewrap com filtro seccomp que também nega sockets Unix); testes ou builds que precisam gravar arquivos podem falhar. Não bloqueia leitura de arquivos externos nem acesso a variáveis de ambiente; não o use como proteção de segredos. Em plataformas sem suporte, essa opção é recusada. Processos que se desvinculam do grupo podem continuar após o comando. Sem a opção, comandos aprovados não têm esse isolamento.
 - O agente mantém a conversa e as ferramentas estáveis entre chamadas e envia
   um ID de conversa ao gateway para favorecer afinidade de cache. Quando o
   modelo informa tokens reutilizados, o CLI mostra esse número; a taxa efetiva
@@ -143,7 +143,7 @@ O gateway que serve o instalador mantém atualmente uma cópia do CLI. Alteraç�
 
 Em macOS e Linux, `agent --session` salva mensagens, saídas e imagens em `~/.config/passe1/sessions/`, com acesso restrito ao usuário. No Windows, o comando usa sessões do motor OpenCode, guardadas no estado isolado de `~/.config/passe1/opencode/`; elas não são compatíveis com as sessões do agente legado. O histórico pode conter dados sensíveis. Sessões nomeadas são vinculadas ao projeto, gateway, modelo e chave usados na criação.
 
-`agent --sandbox` permanece disponível somente no macOS. A verificação de links reduz, mas não elimina, corridas causadas por outro processo local que altere diretórios simultaneamente.
+No Linux, `agent --sandbox` exige o [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`) e namespaces de usuário liberados; no Ubuntu 24.04 pode ser preciso `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. O `passe1 doctor` diz qual peça falta. No Windows a opção continua recusada: não há primitiva nativa sem privilégio de administrador que bloqueie escrita e rede de um processo filho (AppContainer exige conceder ACLs na sua pasta de projeto e o bloqueio de rede exige regra de firewall de administrador). A verificação de links reduz, mas não elimina, corridas causadas por outro processo local que altere diretórios simultaneamente.
 
 
 A CI aceita o marcador `[windows-only]` em commits de desenvolvimento para executar somente os dois runners Windows. Essa execução mantém o gate da matriz completa vermelho; o commit final deve ser enviado sem o marcador para executar os seis alvos. A release continua exigindo todos os builds.

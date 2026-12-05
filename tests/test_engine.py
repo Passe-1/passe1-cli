@@ -150,7 +150,7 @@ def test_agente_legado_recusa_sandbox_nao_suportado(tmp_path, capsys, monkeypatc
          patch.object(launcher.os, 'execvpe') as executar:
         assert launcher.iniciar([], agente=args) == 1
         executar.assert_not_called()
-    assert 'macOS' in capsys.readouterr().out
+    assert 'indisponível' in capsys.readouterr().out
 
 
 def test_instrucoes_recusa_hardlink_para_segredo(tmp_path, monkeypatch):
@@ -398,3 +398,63 @@ def test_windows_inicia_motor_com_supervisor_sem_execvpe(tmp_path, monkeypatch):
         interface.assert_called_once()
         assert supervision.call_count == 1
         executar.assert_not_called()
+
+
+def _agente_sandbox(sandbox=True):
+    import argparse
+    return argparse.Namespace(base_url=None, model='glm-5.3-flash', session=None, sandbox=sandbox, image=None, tarefa=['teste'])
+
+
+def _iniciar_com_sandbox(tmp_path, monkeypatch, backend, prefixo=None, sandbox=True):
+    import sandbox as modulo
+    capturado = {}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(modulo, 'backend', lambda: backend)
+    if prefixo is not None:
+        monkeypatch.setattr(modulo, 'prefixo_do_ambiente', prefixo)
+    with patch.object(launcher.Path, 'is_file', return_value=True), \
+         patch.object(launcher.passe1, '_ler_chave', return_value='sk-passe1-ficticia'), \
+         patch.object(launcher.passe1, '_dir_config', return_value=tmp_path), \
+         patch.object(launcher, '_catalogo', return_value={'glm-5.3-flash': {'name': 'm'}}), \
+         patch.object(launcher, '_executar_motor', side_effect=lambda a, env: capturado.update(env=env) or 0):
+        capturado['codigo'] = launcher.iniciar([], agente=_agente_sandbox(sandbox))
+    return capturado
+
+
+def test_launcher_entrega_o_prefixo_de_isolamento_ao_motor(tmp_path, monkeypatch):
+    import json
+    prefixo = ['/usr/bin/bwrap', '--ro-bind', '/', '/', '--']
+    r = _iniciar_com_sandbox(tmp_path, monkeypatch, ('/usr/bin/bwrap', ''), lambda pasta: prefixo)
+    assert r['codigo'] == 0 and r['env']['PASSE1_SANDBOX_COMMANDS'] == '1'
+    assert json.loads(r['env']['PASSE1_SANDBOX_PREFIX']) == prefixo
+
+
+def test_launcher_ignora_prefixo_herdado_do_ambiente(tmp_path, monkeypatch):
+    monkeypatch.setenv('PASSE1_SANDBOX_PREFIX', '["/bin/true"]')
+    monkeypatch.setenv('PASSE1_SANDBOX_COMMANDS', '1')
+    r = _iniciar_com_sandbox(tmp_path, monkeypatch, (None, 'x'), sandbox=False)
+    assert 'PASSE1_SANDBOX_PREFIX' not in r['env'] and 'PASSE1_SANDBOX_COMMANDS' not in r['env']
+
+
+def test_launcher_recusa_sem_isolamento_e_explica_o_motivo(tmp_path, monkeypatch, capsys):
+    r = _iniciar_com_sandbox(tmp_path, monkeypatch, (None, 'instale o bubblewrap (bwrap)'))
+    assert r['codigo'] == 1 and 'env' not in r
+    assert 'bubblewrap' in capsys.readouterr().out
+
+
+def test_launcher_recusa_se_nao_consegue_gravar_o_filtro(tmp_path, monkeypatch, capsys):
+    def falha(_):
+        raise OSError('disco cheio')
+    r = _iniciar_com_sandbox(tmp_path, monkeypatch, ('/usr/bin/bwrap', ''), falha)
+    assert r['codigo'] == 1 and 'env' not in r
+    assert 'preparar o isolamento' in capsys.readouterr().out
+
+
+def test_agente_legado_recusa_sandbox_indisponivel_com_motivo(monkeypatch, capsys):
+    import passe1
+    import sandbox as modulo
+    monkeypatch.setattr(passe1, '_ler_chave', lambda *a: 'sk-passe1-ficticia')
+    monkeypatch.setattr(modulo, 'backend', lambda: (None, 'instale o bubblewrap'))
+    assert passe1.main(['agent', '--sandbox', 'tarefa']) == 1
+    saida = capsys.readouterr().out
+    assert 'bubblewrap' in saida and 'Nenhum pedido foi enviado' in saida
