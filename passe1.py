@@ -31,7 +31,7 @@ import httpx
 import midia
 from terminal import seguro as _terminal_seguro
 
-VERSAO = "0.7.0"
+VERSAO = "0.8.0"
 SISTEMA_PADRAO = "Você é o assistente do Passe1. Responda SEMPRE em português do Brasil, de forma clara e direta. Nunca misture idiomas na mesma resposta. Só use outro idioma se a pessoa pedir explicitamente."
 BASE_URL_PADRAO = "https://passe.dehor.com.br/v1"
 PREFIXO_CHAVE = "sk-passe1-"
@@ -322,13 +322,88 @@ def cmd_keys(args: argparse.Namespace) -> int:
         return 1
 
 
+def _milhar(n) -> str:
+    return f"{int(n):,}".replace(",", ".")
+
+
+def _consultar_conta(base: str, sessao: dict, caminho: str, params: dict | None = None) -> dict | None:
+    """GET autenticado pela sessão da conta; None se não deu para ler."""
+    try:
+        with _cliente_conta(base, sessao) as cliente:
+            resposta = cliente.get(caminho, params=params)
+        dados = resposta.json() if resposta.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+    return dados if isinstance(dados, dict) else None
+
+
+def _totais_uso(dados: dict) -> tuple[int, int, int, int | None]:
+    """(chamadas, tokens de entrada, tokens de saída, custo em centavos ou None)."""
+    resumo = dados.get("resumo") if isinstance(dados.get("resumo"), dict) else None
+    modelos = dados.get("por_modelo") or []
+    if resumo is None:
+        custos = [m.get("custo_centavos") for m in modelos if m.get("custo_centavos") is not None]
+        resumo = {
+            "requests": sum(int(m.get("requests", 0)) for m in modelos),
+            "tokens_entrada": sum(int(m.get("tokens_entrada", 0)) for m in modelos),
+            "tokens_saida": sum(int(m.get("tokens_saida", 0)) for m in modelos),
+            "custo_centavos": sum(int(c) for c in custos) if custos else None,
+        }
+    return (int(resumo.get("requests", 0)), int(resumo.get("tokens_entrada", 0)),
+            int(resumo.get("tokens_saida", 0)), resumo.get("custo_centavos"))
+
+
+def _frase_uso(dados: dict) -> str:
+    chamadas, entrada, saida, custo = _totais_uso(dados)
+    if custo is not None:
+        valor = _reais(custo)
+    else:
+        valor = "R$ 0,00" if chamadas == 0 else "custo não medido"
+    return f"{_plural(chamadas, 'chamada', 'chamadas')}, {_milhar(entrada)} tokens de entrada, {_milhar(saida)} de saída, {valor}"
+
+
+def _frase_saldo(base: str, sessao: dict) -> str:
+    saldo = _consultar_conta(base, sessao, "/api/me/saldo")
+    try:
+        texto = f"Saldo: {_reais(saldo['saldo_centavos'])}"
+        bonus = int(saldo.get("bonus_centavos", 0))
+        return texto + (f" (bônus {_reais(bonus)})" if bonus else "")
+    except (TypeError, KeyError, ValueError):
+        return "Saldo: indisponível agora."
+
+
+def uso_sessao(base: str, desde_ms, entrada: int, saida: int) -> list[str]:
+    """Linhas do /usage da interface: sessão, últimos 7 dias e saldo, em reais."""
+    linhas = [f"Conversa inteira: {_milhar(entrada)} tokens de entrada, {_milhar(saida)} de saída."]
+    sessao = _ler_sessao()
+    if not sessao:
+        return linhas + ["Custo em R$ e saldo: entre na conta com `passe1 login` (login só com chave não mostra isso)."]
+    try:
+        desde = float(desde_ms) / 1000
+    except (TypeError, ValueError):
+        desde = None
+    if desde is not None:
+        dados = _consultar_conta(base, sessao, "/api/me/uso", {"dias": 1, "desde": f"{desde:.3f}"})
+        # gateway antigo ignora "desde" e devolveria outro período: só aceita se ecoou
+        if dados is not None and abs(float(dados.get("desde", 0)) - desde) < 2:
+            linhas.append(f"Custo desde que você abriu o Passe1: {_frase_uso(dados)} (inclui outros usos da conta nesse período).")
+        else:
+            linhas.append("Custo em R$ desta sessão: indisponível agora.")
+    semana = _consultar_conta(base, sessao, "/api/me/uso", {"dias": 7})
+    if semana is not None:
+        linhas.append(f"Últimos 7 dias: {_frase_uso(semana)}.")
+    linhas.append(_frase_saldo(base, sessao))
+    return [_terminal_seguro(linha) for linha in linhas]
+
+
 def cmd_usage(args: argparse.Namespace) -> int:
     sessao = _ler_sessao()
     if not sessao:
         print("Entre na conta primeiro: passe1 login")
         return 1
+    base = _base_url(args.base_url)
     try:
-        with _cliente_conta(_base_url(args.base_url), sessao) as cliente:
+        with _cliente_conta(base, sessao) as cliente:
             resposta = cliente.get("/api/me/uso", params={"dias": args.dias})
         if resposta.status_code != 200:
             print(f"Não consegui consultar o uso (HTTP {resposta.status_code}).")
@@ -340,6 +415,9 @@ def cmd_usage(args: argparse.Namespace) -> int:
         modelos = dados.get("por_modelo", [])
         if not modelos:
             print("Nenhum uso no período.")
+        else:
+            print(f"Últimos {_plural(args.dias, 'dia', 'dias')}: {_frase_uso(dados)}.")
+        print(_frase_saldo(base, sessao))
         for item in modelos:
             custo = item.get("custo_centavos")
             valor = _reais(custo) if custo is not None else "custo indisponível"

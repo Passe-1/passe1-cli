@@ -91,7 +91,7 @@ def _servidor(binario, ambiente):
 
 
 class ComposerCompleter(Completer):
-    comandos = ('/ajuda', '/anexar', '/imagem', '/anexos', '/remover', '/modelo', '/limpar', '/sair')
+    comandos = ('/ajuda', '/anexar', '/imagem', '/anexos', '/remover', '/modelo', '/usage', '/uso', '/limpar', '/sair')
 
     def get_completions(self, document, complete_event):
         texto = document.text_before_cursor
@@ -112,6 +112,9 @@ class Interface:
         self.modelo = modelo
         self.modelos = modelos or (modelo,)
         self.uso_etapas = {}
+        self.uso_io = {}
+        self.base = None
+        self.inicio_ms = None
         self.sessao = sessao
         self.imagens = imagens
         self.anexos = []
@@ -378,7 +381,7 @@ class Interface:
             self.app.exit()
             return
         if texto == '/ajuda':
-            self._adicionar('\n/ajuda  comandos · /imagem CAMINHO  anexar imagem · /anexar CAMINHO  anexar arquivo · /anexos  revisar · /remover N  remover · /modelo  listar ou trocar · /limpar  limpar tela · /sair  sair\nCtrl+O insere nova linha. Esc ou Ctrl+C interrompe a execução.\n')
+            self._adicionar('\n/ajuda  comandos · /imagem CAMINHO  anexar imagem · /anexar CAMINHO  anexar arquivo · /anexos  revisar · /remover N  remover · /modelo  listar ou trocar · /usage  uso e custo em R$ · /limpar  limpar tela · /sair  sair\nCtrl+O insere nova linha. Esc ou Ctrl+C interrompe a execução.\n')
             return
         if texto == '/limpar':
             self.linhas.clear()
@@ -423,6 +426,9 @@ class Interface:
                 self._adicionar('\nAnexo sensível descartado.\n')
             else:
                 self._adicionar(f'\nConfirme envio do arquivo {caminho}: /confirmar-anexo {token}, ou /cancelar-anexo.\n')
+            return
+        if texto in {'/usage', '/uso'}:
+            await self.mostrar_uso()
             return
         if texto == '/modelo':
             modelos = '\n'.join(f"  {nome}{' (atual)' if nome == self.modelo else ''}" for nome in self.modelos)
@@ -494,6 +500,17 @@ class Interface:
             self.estado = 'Erro'
             self._adicionar('\nNão foi possível enviar a mensagem ao motor.\n')
         self.app.invalidate()
+
+    async def mostrar_uso(self):
+        import passe1
+        entrada = sum(i for i, _ in self.uso_io.values())
+        saida = sum(o for _, o in self.uso_io.values())
+        self._adicionar('\nConsultando uso...\n')
+        try:
+            linhas = await asyncio.to_thread(passe1.uso_sessao, self.base or passe1._base_url(), self.inicio_ms, entrada, saida)
+        except (OSError, ValueError, TypeError) as erro:
+            linhas = [f'Não foi possível consultar o uso ({type(erro).__name__}).']
+        self._adicionar('\n'.join(linhas) + '\n')
 
     def _tamanho_anexos(self):
         return sum(x.tamanho for x in self.anexos) + sum(len(base64.b64decode(x['url'].split(',', 1)[1], validate=True)) for x in self.imagens)
@@ -672,6 +689,8 @@ class Interface:
             total = sum(valores)
         if total > 0:
             self.uso_etapas[parte['id']] = total
+            entrada, saida = tokens.get('input'), tokens.get('output')
+            self.uso_io[parte['id']] = (entrada if type(entrada) is int and entrada > 0 else 0, saida if type(saida) is int and saida > 0 else 0)
 
     async def evento(self, evento):
         tipo = evento.get('type')
@@ -738,7 +757,7 @@ class Interface:
         self.app.invalidate()
 
 
-async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None, restaurar_modelo=False):
+async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None, restaurar_modelo=False, base=None):
     cabecalhos = {'x-opencode-directory': quote(str(Path.cwd().resolve()), safe='')}
     async with httpx.AsyncClient(base_url=url, auth=('opencode', segredo), headers=cabecalhos, trust_env=False, timeout=30) as cliente:
         if not sessao:
@@ -746,7 +765,9 @@ async def _executar(url, segredo, modelo, sessao, imagens, tarefa, modelos=None,
             resposta.raise_for_status()
             sessao = resposta.json()['id']
         interface = Interface(cliente, modelo, sessao, imagens, modelos)
+        interface.base = base
         carregadas = 0
+        interface.inicio_ms = time.time() * 1000
         if sessao:
             resposta = await cliente.get(f'/session/{sessao}/message')
             resposta.raise_for_status()
@@ -796,7 +817,8 @@ def iniciar(binario, ambiente, modelo, sessao=None, imagens=None, tarefa='', res
         processo, url, segredo = _servidor(binario, ambiente)
         config = json.loads(ambiente.get('OPENCODE_CONFIG_CONTENT', '{}'))
         modelos = tuple(config.get('provider', {}).get('passe1', {}).get('models', {}))
-        return asyncio.run(_executar(url, segredo, modelo, sessao, imagens or [], tarefa, modelos, restaurar_modelo))
+        base = config.get('provider', {}).get('passe1', {}).get('options', {}).get('baseURL')
+        return asyncio.run(_executar(url, segredo, modelo, sessao, imagens or [], tarefa, modelos, restaurar_modelo, base))
     except (httpx.HTTPError, OSError, ValueError, KeyError, EOFError, RuntimeError, queue.Empty, asyncio.TimeoutError):
         print('Não foi possível iniciar a interface do Passe1. Tente novamente.')
         return 1

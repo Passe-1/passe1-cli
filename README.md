@@ -33,7 +33,7 @@ passe1 status
 passe1 status --json
 passe1 keys
 passe1 keys create
-passe1 usage --dias 7
+passe1 usage --dias 7      # chamadas, tokens, custo e saldo em R$
 passe1 config model MODELO_COM_TOOLS
 passe1 models
 
@@ -100,6 +100,8 @@ aceita PNG, JPEG, GIF ou WebP, com até 4 MiB no total. As imagens são enviadas
 ao modelo escolhido; o suporte a visão depende do modelo e do gateway.
 
 Ao sair da interface, o Passe1 mostra `Para continuar: passe1 --continue ID`. A retomada volta ao histórico real da conversa e, na interface interativa, restaura o último modelo usado (a menos que você passe `--model`). `--continue` e `--resume` valem para as sessões da pasta atual e não combinam com `--session`.
+
+Na interface, `/usage` (ou `/uso`) mostra os tokens da conversa, o custo em R$ desde que você abriu o Passe1, os últimos 7 dias e o saldo. O custo vem do extrato da conta, então inclui outros usos da mesma conta no período, e só aparece com login de conta (`passe1 login`). Sem custo registrado (uso de passe), a CLI avisa em vez de inventar um valor.
 
 ## Testes
 
